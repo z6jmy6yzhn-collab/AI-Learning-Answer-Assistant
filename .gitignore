@@ -1,0 +1,7 @@
+.venv/
+dist/
+build/
+installer_output/
+__pycache__/
+*.pyc
+*.log

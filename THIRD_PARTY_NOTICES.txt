@@ -1,0 +1,2 @@
+第三方元件與授權提醒
+正式公開散布前，請核對實際使用版本的授權條款並保留必要聲明：Python、requests、Pillow、mss、pynput、PyInstaller、Ollama、Qwen3-VL 模型。模型權重授權需依模型發布頁確認。本檔不是完整法律授權清單。
