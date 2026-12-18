@@ -259,70 +259,144 @@ class AnswerOverlay:
         )
 
     def _build_window(self):
+        """簡化主畫面：大按鈕、清楚狀態、少量必要操作。"""
         self.root.title(APP_NAME)
-        self.root.geometry("390x225")
-        self.root.minsize(300, 160)
+        self.root.geometry("520x480")
+        self.root.minsize(460, 420)
         self.root.attributes("-topmost", True)
-        self.root.configure(bg="#172033")
+        self.root.configure(bg="#f3f6fb")
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
-        self.title_bar = tk.Frame(self.root, bg="#24324b", height=34)
+        self.title_bar = tk.Frame(self.root, bg="#173b70", height=54)
         self.title_bar.pack(fill="x")
         self.title_bar.pack_propagate(False)
         tk.Label(
-            self.title_bar, text="AI 學習答題助手  ·  F8 解題",
-            bg="#24324b", fg="#ffffff",
-            font=("Microsoft JhengHei UI", 10, "bold")
-        ).pack(side="left", padx=10)
+            self.title_bar, text="AI 學習答題助手",
+            bg="#173b70", fg="#ffffff",
+            font=("Microsoft JhengHei UI", 17, "bold")
+        ).pack(side="left", padx=18, pady=8)
         self.sound_button = tk.Button(
             self.title_bar, text="🔔 提示音：開", command=self.toggle_sound,
-            bg="#24324b", fg="#8ee6a8", activebackground="#314563",
-            activeforeground="#ffffff", bd=0,
-            font=("Microsoft JhengHei UI", 9, "bold"), padx=7
-        )
-        self.sound_button.pack(side="right", padx=(0, 4))
-        tk.Button(
-            self.title_bar, text="×", command=self.hide,
-            bg="#24324b", fg="#ffffff", bd=0,
-            font=("Arial", 15), width=3
-        ).pack(side="right")
-
-        self.status = tk.Label(
-            self.root, text="準備就緒｜切換到題目畫面後按 F8",
-            bg="#172033", fg="#a9c5ee", anchor="w",
-            font=("Microsoft JhengHei UI", 9), padx=12, pady=8
-        )
-        self.status.pack(fill="x")
-        self.cancel_button = tk.Button(
-            self.root, text="⏹ 中止解題", command=self.cancel_recognition,
-            state="disabled", bg="#6b2935", fg="#ffffff",
-            activebackground="#923b4a", activeforeground="#ffffff",
-            disabledforeground="#8b929e", bd=0,
+            bg="#244d82", fg="#ffffff", activebackground="#315f99",
+            activeforeground="#ffffff", bd=0, relief="flat",
             font=("Microsoft JhengHei UI", 9, "bold"), padx=10, pady=5
         )
-        self.cancel_button.pack(anchor="e", padx=10, pady=(0, 2))
+        self.sound_button.pack(side="right", padx=8, pady=8)
+
+        body = tk.Frame(self.root, bg="#f3f6fb", padx=24, pady=18)
+        body.pack(fill="both", expand=True)
+        tk.Label(
+            body, text="準備好開始了嗎？", bg="#f3f6fb", fg="#172b4d",
+            font=("Microsoft JhengHei UI", 20, "bold")
+        ).pack(anchor="w")
+        tk.Label(
+            body, text="切換到題目畫面，按下面的大按鈕或鍵盤 F8。",
+            bg="#f3f6fb", fg="#5d6b82",
+            font=("Microsoft JhengHei UI", 10)
+        ).pack(anchor="w", pady=(4, 16))
+
+        self.start_button = tk.Button(
+            body, text="開始辨識題目 　(F8)", command=self.start_capture,
+            bg="#2474d8", fg="#ffffff", activebackground="#185eae",
+            activeforeground="#ffffff", disabledforeground="#dbeafe",
+            bd=0, relief="flat", cursor="hand2",
+            font=("Microsoft JhengHei UI", 17, "bold"),
+            padx=18, pady=17
+        )
+        self.start_button.pack(fill="x", pady=(0, 10))
+
+        action_row = tk.Frame(body, bg="#f3f6fb")
+        action_row.pack(fill="x", pady=(0, 12))
+        self.cancel_button = tk.Button(
+            action_row, text="停止辨識", command=self.cancel_recognition,
+            state="disabled", bg="#fce8e8", fg="#a52a2a",
+            activebackground="#f8d4d4", disabledforeground="#a9a9a9",
+            bd=0, relief="flat", font=("Microsoft JhengHei UI", 10, "bold"),
+            padx=14, pady=8
+        )
+        self.cancel_button.pack(side="left")
+        self.check_button = tk.Button(
+            action_row, text="一鍵檢查 AI 環境", command=self.check_environment,
+            bg="#e4edf9", fg="#214c7d", activebackground="#d5e4f5",
+            bd=0, relief="flat", font=("Microsoft JhengHei UI", 10, "bold"),
+            padx=14, pady=8
+        )
+        self.check_button.pack(side="right")
+
+        status_card = tk.Frame(body, bg="#e8f0fb", padx=13, pady=11)
+        status_card.pack(fill="x", pady=(0, 12))
+        tk.Label(
+            status_card, text="目前狀態", bg="#e8f0fb", fg="#45617f",
+            font=("Microsoft JhengHei UI", 9, "bold")
+        ).pack(anchor="w")
+        self.status = tk.Label(
+            status_card, text="準備就緒｜等待你開始辨識",
+            bg="#e8f0fb", fg="#173b70", anchor="w", justify="left",
+            wraplength=420, font=("Microsoft JhengHei UI", 11, "bold"),
+            pady=4
+        )
+        self.status.pack(fill="x")
+
+        result_card = tk.Frame(body, bg="#ffffff", highlightthickness=1,
+                               highlightbackground="#dbe3ef", padx=14, pady=12)
+        result_card.pack(fill="both", expand=True)
+        tk.Label(
+            result_card, text="辨識結果", bg="#ffffff", fg="#45617f",
+            font=("Microsoft JhengHei UI", 10, "bold")
+        ).pack(anchor="w")
         self.answer = tk.Label(
-            self.root, text="答案會顯示在這裡",
-            bg="#172033", fg="#ffffff", justify="left", anchor="nw",
-            wraplength=355, font=("Microsoft JhengHei UI", 12),
-            padx=12, pady=8
+            result_card, text="答案會顯示在這裡",
+            bg="#ffffff", fg="#172b4d", justify="left", anchor="nw",
+            wraplength=430, font=("Microsoft JhengHei UI", 16, "bold"),
+            padx=2, pady=12
         )
         self.answer.pack(fill="both", expand=True)
+
         self.footer = tk.Label(
-            self.root, text="本機 AI · Qwen3-VL:4B",
-            bg="#172033", fg="#8092ad", anchor="e",
-            font=("Microsoft JhengHei UI", 8), padx=10, pady=4
+            body, text="本機 AI：Qwen3-VL:4B　｜　快捷鍵：F8",
+            bg="#f3f6fb", fg="#7a8799", anchor="e",
+            font=("Microsoft JhengHei UI", 8), pady=7
         )
         self.footer.pack(fill="x")
 
-        for widget in (self.title_bar, self.status):
+        for widget in (self.title_bar,):
             widget.bind("<ButtonPress-1>", self._drag_start)
             widget.bind("<B1-Motion>", self._drag_move)
         self._place_bottom_right()
+        self.root.after(700, self.check_environment)
+
+    def check_environment(self):
+        if getattr(self, "health_check_running", False):
+            return
+        self.health_check_running = True
+        self.check_button.config(state="disabled", text="正在檢查…")
+        self.status.config(text="正在檢查本機 AI 服務與模型，請稍候…")
+        threading.Thread(target=self._health_worker, daemon=True,
+                         name="EnvironmentCheck").start()
+
+    def _health_worker(self):
+        try:
+            response = requests.get("http://localhost:11434/api/tags", timeout=4)
+            response.raise_for_status()
+            data = response.json()
+            names = [item.get("name", "") for item in data.get("models", [])]
+            found = any(name.split(":")[0] == MODEL.split(":")[0]
+                        and (name.endswith(":4b") or name == MODEL)
+                        for name in names)
+            if found:
+                message = "AI 已準備完成，可以開始辨識。"
+                kind = "health_ok"
+            else:
+                message = "Ollama 已啟動，但找不到 Qwen3-VL:4B。請執行環境設定／模型安裝。"
+                kind = "health_missing"
+        except Exception:
+            message = "尚未連上本機 AI。請先完成首次環境設定，並確認 Ollama 已啟動。"
+            kind = "health_error"
+        self._post_event(None, kind, message)
 
     def _place_bottom_right(self):
         self.root.update_idletasks()
-        width, height = 390, 225
+        width, height = 520, 480
         x = self.root.winfo_screenwidth() - width - 24
         y = self.root.winfo_screenheight() - height - 70
         self.root.geometry(f"{width}x{height}+{max(0, x)}+{max(0, y)}")
@@ -362,6 +436,15 @@ class AnswerOverlay:
                 if kind == "trigger":
                     self.start_capture()
                     continue
+                if kind in ("health_ok", "health_missing", "health_error"):
+                    self.health_check_running = False
+                    self.check_button.config(state="normal", text="重新檢查 AI 環境")
+                    self.status.config(text=value)
+                    if kind == "health_ok":
+                        self.status.config(fg="#167447")
+                    else:
+                        self.status.config(fg="#a45a12")
+                    continue
                 # 所有工作事件都必須屬於目前 generation。
                 if generation != self.generation:
                     continue
@@ -383,6 +466,7 @@ class AnswerOverlay:
                     self.busy = False
                     self.cancel_event = None
                     self.cancel_button.config(state="disabled")
+                    self.start_button.config(state="normal")
                     self.show()
                     self.status.config(text="擷取失敗｜可以再次按 F8")
                     self.answer.config(text=value)
@@ -392,6 +476,7 @@ class AnswerOverlay:
                     self.busy = False
                     self.cancel_event = None
                     self.cancel_button.config(state="disabled")
+                    self.start_button.config(state="normal")
                     self.show()
                     if self.sound_enabled:
                         threading.Thread(
@@ -404,6 +489,7 @@ class AnswerOverlay:
                     self.busy = False
                     self.cancel_event = None
                     self.cancel_button.config(state="disabled")
+                    self.start_button.config(state="normal")
                     self.show()
         except queue.Empty:
             pass
@@ -423,6 +509,8 @@ class AnswerOverlay:
         self.response_holder = response_holder
         self.busy = True
         self.cancel_button.config(state="normal")
+        self.start_button.config(state="disabled")
+        self.status.config(fg="#173b70")
         self.show()
         self.status.config(text="正在擷取畫面……")
         self.answer.config(text="準備辨識，請稍候……")
@@ -485,6 +573,7 @@ class AnswerOverlay:
                 log.exception("Failed to close cancelled Ollama response")
 
         self.cancel_button.config(state="disabled")
+        self.start_button.config(state="normal")
         self.status.config(text="已取消｜準備就緒，可再次按 F8")
         self.answer.config(text="這次解題已取消，舊工作結果不會覆蓋新題目。")
         self.show()

@@ -1,0 +1,33 @@
+name: Build Windows Installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+      - name: Build app and installer
+        shell: cmd
+        run: build_windows.bat
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI 學習答題助手-3.0-Windows-Setup
+          path: installer_output/AI 學習答題助手_1.0_Setup.exe
+          if-no-files-found: error
