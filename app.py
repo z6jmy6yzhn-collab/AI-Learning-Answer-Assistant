@@ -32,9 +32,13 @@ MAX_IMAGE_SIDE = 1600
 JPEG_QUALITY = 84
 REQUEST_TIMEOUT = (8, 300)
 NUM_CTX = 8192                 # 上下文容量；與 num_predict（輸出上限）不同
+MIN_TOKENS = 1024
 DEFAULT_TOKENS = 2048
 MAX_TOKENS = 4096
 TOKEN_STEP = 256
+# 連續幾次明顯未用滿，才下調記憶值，避免單題太短造成誤降。
+LOW_USAGE_GAP = TOKEN_STEP * 2
+LOW_USAGE_SUCCESSES_TO_LOWER = 2
 HOTKEY_DEBOUNCE_SECONDS = 0.65
 CAPTURE_HIDE_DELAY_MS = 180
 SUBJECTS = ("數學", "國文", "英文", "歷史", "地理", "自然", "其他")
@@ -87,31 +91,74 @@ class RetryableAnswerError(RuntimeError):
     """模型答案因輸出上限而不完整，可增加 num_predict 重試。"""
 
 
-def load_token_memory() -> dict[str, int]:
-    defaults = {subject: DEFAULT_TOKENS for subject in SUBJECTS}
+def load_token_memory() -> dict[str, dict[str, int]]:
+    """讀取各科 Token 記憶；同時相容舊版只有「科目: 數字」的 JSON。"""
+    tokens = {subject: DEFAULT_TOKENS for subject in SUBJECTS}
+    low_usage_streak = {subject: 0 for subject in SUBJECTS}
     try:
         raw = json.loads(TOKEN_MEMORY_FILE.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
-            return defaults
+            return {"tokens": tokens, "low_usage_streak": low_usage_streak}
+
+        # 舊格式相容：{"數學": 2304, ...}
+        token_values = raw.get("tokens") if isinstance(raw.get("tokens"), dict) else raw
+        streak_values = raw.get("low_usage_streak", {})
         for subject in SUBJECTS:
-            value = raw.get(subject)
+            value = token_values.get(subject)
             if isinstance(value, int) and not isinstance(value, bool):
-                defaults[subject] = max(DEFAULT_TOKENS, min(MAX_TOKENS, value // TOKEN_STEP * TOKEN_STEP))
+                tokens[subject] = max(MIN_TOKENS, min(MAX_TOKENS, value // TOKEN_STEP * TOKEN_STEP))
+            streak = streak_values.get(subject, 0) if isinstance(streak_values, dict) else 0
+            if isinstance(streak, int) and not isinstance(streak, bool):
+                low_usage_streak[subject] = max(0, min(LOW_USAGE_SUCCESSES_TO_LOWER - 1, streak))
     except FileNotFoundError:
         pass
     except Exception:
         log.exception("Token 記憶檔讀取失敗，使用預設值。")
-    return defaults
+    return {"tokens": tokens, "low_usage_streak": low_usage_streak}
 
 
-def save_token_memory(memory: dict[str, int]) -> None:
-    safe = {s: max(DEFAULT_TOKENS, min(MAX_TOKENS, int(memory.get(s, DEFAULT_TOKENS)))) for s in SUBJECTS}
+def save_token_memory(memory: dict[str, dict[str, int]]) -> None:
+    tokens = memory.get("tokens", {})
+    streaks = memory.get("low_usage_streak", {})
+    safe_tokens = {
+        subject: max(MIN_TOKENS, min(MAX_TOKENS, int(tokens.get(subject, DEFAULT_TOKENS))))
+        for subject in SUBJECTS
+    }
+    safe_streaks = {
+        subject: max(0, min(LOW_USAGE_SUCCESSES_TO_LOWER - 1, int(streaks.get(subject, 0))))
+        for subject in SUBJECTS
+    }
+    data = {"tokens": safe_tokens, "low_usage_streak": safe_streaks}
     temp = TOKEN_MEMORY_FILE.with_suffix(".tmp")
     try:
-        temp.write_text(json.dumps(safe, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         temp.replace(TOKEN_MEMORY_FILE)
     except Exception:
         log.exception("Token 記憶檔儲存失敗。")
+
+
+def update_token_memory_after_success(
+    memory: dict[str, dict[str, int]], subject: str, used_tokens: int, eval_count: Optional[int]
+) -> int:
+    """成功答案才更新記憶；連續兩次明顯未用滿才下調 256。回傳下次建議上限。"""
+    if subject not in SUBJECTS:
+        return used_tokens
+    tokens = memory["tokens"]
+    streaks = memory["low_usage_streak"]
+    next_limit = used_tokens
+    if isinstance(eval_count, int) and not isinstance(eval_count, bool):
+        if eval_count <= used_tokens - LOW_USAGE_GAP:
+            streaks[subject] = streaks.get(subject, 0) + 1
+            if streaks[subject] >= LOW_USAGE_SUCCESSES_TO_LOWER:
+                next_limit = max(MIN_TOKENS, used_tokens - TOKEN_STEP)
+                streaks[subject] = 0
+                log.info("Token memory lowered: subject=%s tokens=%s eval_count=%s", subject, next_limit, eval_count)
+        else:
+            # 使用量接近上限，或答案偏長：保留現有上限並重置連續低使用次數。
+            streaks[subject] = 0
+    tokens[subject] = next_limit
+    save_token_memory(memory)
+    return next_limit
 
 
 def make_image_payload() -> str:
@@ -225,7 +272,7 @@ def ask_ollama(image: str, cancel: threading.Event, holder: list, status) -> str
     memory = load_token_memory()
     # 分類不確定時只採用「其他」的預設值，不把成功 Token 寫入其他。
     memory_subject = subject if subject in SUBJECTS else "其他"
-    current_tokens = memory[memory_subject] if subject else DEFAULT_TOKENS
+    current_tokens = memory["tokens"][memory_subject] if subject else DEFAULT_TOKENS
     last_length_error = None
 
     while True:
@@ -241,9 +288,10 @@ def ask_ollama(image: str, cancel: threading.Event, holder: list, status) -> str
             answer = extract_answer(data)
             # 只有分類階段與答案階段都回報相同科目，才更新記憶，避免單次誤判污染科目資料。
             if subject and answer_marker == subject:
-                memory[subject] = current_tokens
-                save_token_memory(memory)
-                log.info("Saved token memory: subject=%s tokens=%s", subject, current_tokens)
+                eval_count = data.get("eval_count")
+                next_limit = update_token_memory_after_success(memory, subject, current_tokens, eval_count)
+                log.info("Saved token memory: subject=%s used=%s next_limit=%s eval_count=%s",
+                         subject, current_tokens, next_limit, eval_count)
             elif subject:
                 log.warning("Subject confirmation mismatch; token memory not updated (classifier=%s answer_marker=%s)",
                             subject, answer_marker)
